@@ -1,5 +1,7 @@
 PYTHON ?= python3
-.PHONY: build test
+.PHONY: build test package
+package:
+	$(PYTHON) package.py
 build:
 	$(PYTHON) -m zipapp src -o relaylab.pyz -p "/usr/bin/env python3"
 test:

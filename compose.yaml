@@ -18,6 +18,7 @@ services:
     working_dir: /lab
     environment:
       LAB_SECRET: ${LAB_SECRET:?Use lab.sh up}
+      RELAYLAB_COMPOSE: "1"
     networks:
       lab:
         ipv4_address: 172.30.77.3
