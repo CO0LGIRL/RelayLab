@@ -6,8 +6,9 @@ import socket
 import time
 
 import stun as s
+import echo
 
-VERSION = 'v0.1'
+VERSION = 'v0.2'
 SERVER = ('172.30.77.2', 3478)
 LOCAL = '172.30.77.3'
 clock = time.monotonic
@@ -65,6 +66,7 @@ class Client:
         self.limit, self.password = limit, password
         self.key = self.nonce = self.relay = None
         self.pending = False
+        self.seen = set()
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         for port in range(38000, 38050):
             if port not in used:
@@ -170,6 +172,7 @@ def run(args, password):
     limit = Limit(args.rate)
     signal.signal(signal.SIGINT, lambda *_: setattr(limit, 'stopped', True))
     signal.signal(signal.SIGTERM, lambda *_: setattr(limit, 'stopped', True))
+    events = []
     clients = []
     error = None
     try:
@@ -179,12 +182,16 @@ def run(args, password):
             clients[-1].allocate()
         a, b = clients
         s.check(a.relay != b.relay, 'same relay')
+        echo.permit(a,b)
+        echo.permit(b,a)
+        for seq in range(1,11):
+            echo.exchange(a,b,1,seq,256,events)
     except (Stop, ValueError, OSError, KeyError) as exc:
         error = str(exc)
     finally:
         cleanup(clients, limit)
-    ok = not error and all(not c.pending for c in clients)
-    return dict(ok=ok, error=error, clients=[c.log for c in clients], sent=limit.sent)
+    ok = not error and all(e["status"]=="verified" for e in events) and all(not c.pending for c in clients)
+    return dict(ok=ok, echo=events, error=error, clients=[c.log for c in clients], sent=limit.sent)
 
 
 def main():
