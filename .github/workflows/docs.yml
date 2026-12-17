@@ -1,0 +1,85 @@
+name: Проверка инструкции и архива v1.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/docs.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12.10'
+      - name: Взять код v1.0 и заменить только README
+        run: |
+          git checkout --detach refs/tags/v1.0
+          test "$(git rev-parse HEAD)" = "e2cffc340b7a945614c7775c8ac6a1160967800d"
+          git show "$GITHUB_SHA:README.md" > README.md
+          make test build
+          make package
+          cd dist
+          mv RelayLab-v1.0.zip RelayLab-v1.0-ru.zip
+          sha256sum RelayLab-v1.0-ru.zip > SHA256SUMS-ru
+          sha256sum -c SHA256SUMS-ru
+          unzip RelayLab-v1.0-ru.zip
+          python3 relaylab.pyz --dry-run
+      - name: Проверить обмен сообщениями из распакованного архива
+        working-directory: dist
+        run: |
+          sh lab.sh up
+          python3 experiment.py
+      - if: always()
+        working-directory: dist
+        run: sh lab.sh down
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: observations-ru
+          path: dist/reports/
+          retention-days: 60
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-ru
+          path: |
+            dist/RelayLab-v1.0-ru.zip
+            dist/SHA256SUMS-ru
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-ru
+      - name: Добавить архив и инструкцию на страницу выпуска
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS-ru
+          gh release upload v1.0 RelayLab-v1.0-ru.zip SHA256SUMS-ru --repo "$GITHUB_REPOSITORY"
+          cat > notes.md <<'END'
+          RelayLab проверяет, как локальный TURN-сервер передаёт сообщения при смене клиентов. За десять циклов программа отправляет 50 случайных блоков, сравнивает каждый ответ с оригиналом и проверяет, что сервер освободил все 20 адресов.
+
+          Скачайте [RelayLab-v1.0-ru.zip](https://github.com/CO0LGIRL/RelayLab/releases/download/v1.0/RelayLab-v1.0-ru.zip) и [SHA256SUMS-ru](https://github.com/CO0LGIRL/RelayLab/releases/download/v1.0/SHA256SUMS-ru) в одну папку. Для запуска нужны Docker с Compose, Python 3 и sh. Сверьте контрольную сумму архива. Если увидите `OK`, распакуйте архив и запустите проверку.
+
+          ```sh
+          shasum -a 256 -c SHA256SUMS-ru
+          unzip RelayLab-v1.0-ru.zip
+          sh lab.sh up
+          sh lab.sh run --profile churn > result.json
+          sh lab.sh down
+          ```
+
+          Краткий итог появится в терминале. В `result.json` можно проверить каждый цикл. [Инструкция](https://github.com/CO0LGIRL/RelayLab#readme) объясняет, как читать результаты и повторить измерения.
+
+          В архиве с суффиксом `-ru` обновлена только инструкция. Оба архива содержат одну и ту же программу из коммита `e2cffc340b7a945614c7775c8ac6a1160967800d`. Файл `SHA256SUMS` относится к первоначальному архиву `RelayLab-v1.0.zip`.
+          END
+          gh release edit v1.0 --repo "$GITHUB_REPOSITORY" --notes-file notes.md
