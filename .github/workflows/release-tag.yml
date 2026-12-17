@@ -1,0 +1,70 @@
+name: Release verified tag
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-tag.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: refs/tags/v1.0
+      - name: Verify the release revision
+        run: test "$(git rev-parse HEAD)" = "e2cffc340b7a945614c7775c8ac6a1160967800d"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12.10'
+      - name: Unit and build
+        run: |
+          mkdir -p reports
+          set -o pipefail
+          make test build 2>&1 | tee reports/unit.log
+      - name: Start isolated lab
+        run: sh lab.sh up
+      - name: Docker smoke
+        run: |
+          set -o pipefail
+          python3 experiment.py 2>&1 | tee reports/smoke.log
+      - name: Long profiles
+        if: github.event_name == 'workflow_dispatch'
+        run: python3 experiment.py --full
+      - name: Package
+        run: |
+          make package
+          cd dist
+          sha256sum -c SHA256SUMS
+      - if: always()
+        run: sh lab.sh down
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: observations
+          path: reports/
+          retention-days: 60
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distribution
+          path: dist/
+          retention-days: 60
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: distribution
+      - name: Release verified package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS
+          gh release create v1.0 RelayLab-v1.0.zip SHA256SUMS --verify-tag --repo "$GITHUB_REPOSITORY" --title "RelayLab v1.0" --notes "Isolated Docker lab. Verify SHA256SUMS before use. Commit e2cffc340b7a945614c7775c8ac6a1160967800d"
