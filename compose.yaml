@@ -1,0 +1,29 @@
+services:
+  coturn:
+    image: coturn/coturn:4.6.3
+    networks:
+      lab:
+        ipv4_address: 172.30.77.2
+    environment:
+      LAB_SECRET: ${LAB_SECRET:?Use lab.sh up}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        printf 'user=student:%s\n' "$$LAB_SECRET" > /tmp/relaylab.conf
+        exec turnserver -c /tmp/relaylab.conf --log-file=stdout --no-cli --no-tls --no-dtls --no-tcp --no-tcp-relay --no-multicast-peers --no-software-attribute --lt-cred-mech --realm=relaylab --listening-ip=172.30.77.2 --relay-ip=172.30.77.2 --min-port=49160 --max-port=49209 --total-quota=5 --user-quota=5 --denied-peer-ip=0.0.0.0-255.255.255.255 --allowed-peer-ip=172.30.77.2 --verbose
+  cli:
+    image: python:3.12.10-slim
+    command: ["sleep", "infinity"]
+    working_dir: /lab
+    environment:
+      LAB_SECRET: ${LAB_SECRET:?Use lab.sh up}
+    networks:
+      lab:
+        ipv4_address: 172.30.77.3
+networks:
+  lab:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.77.0/28

@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+relaylab.pyz
+dist/
+reports/
+.env
+.DS_Store
